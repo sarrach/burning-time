@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Burning Time</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Burning Time">
+<meta name="theme-color" content="#000000">
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden}
+body{display:flex;align-items:center;justify-content:center;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;touch-action:manipulation}
+svg{height:100vh;height:100dvh;max-width:100vw;display:block}
+text{font:500 14px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.16em;text-anchor:middle;dominant-baseline:central;pointer-events:none}
+text.s{font-size:11px;font-weight:400;letter-spacing:.08em}
+.ink{fill:#F2F0E8}.bg{fill:#000}
+.b{cursor:pointer;outline:none}
+.b rect{stroke:none;fill:transparent;pointer-events:all}
+.hit{pointer-events:all}
+.b:focus-visible rect{stroke:#F2F0E8;stroke-width:1}
+.hit{fill:transparent;cursor:pointer;outline:none}
+[hidden]{display:none}
+#toast,#hint{transition:opacity .8s}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<svg viewBox="0 0 390 844" role="application" aria-label="Burning Time">
+<g transform="translate(20,300)" class="ink"><path id="f1"/><path id="f2"/><path id="f3"/><path id="lg"/></g>
+<path id="smoke" class="ink"/>
+<rect id="flame" class="hit" x="60" y="250" width="270" height="250" tabindex="0" role="button" aria-label="Turn the fire sound on or off" hidden/>
+<rect id="logs" class="hit" x="0" y="500" width="390" height="210" tabindex="0" role="button" aria-label="Show minutes left" hidden/>
+<g id="setUi">
+<g id="less" class="b" tabindex="0" role="button" aria-label="Remove a log"><rect x="20" y="764" width="56" height="56"/><text class="ink" x="48" y="792" style="font-size:22px;letter-spacing:0">&#8722;</text></g>
+<g id="start" class="b" tabindex="0" role="button"><rect x="86" y="764" width="218" height="56"/><text class="ink" x="195" y="792">START</text></g>
+<g id="more" class="b" tabindex="0" role="button" aria-label="Add a log"><rect x="314" y="764" width="56" height="56"/><text class="ink" x="342" y="792" style="font-size:22px;letter-spacing:0">+</text></g>
+</g>
+<g id="burnUi" hidden>
+<g id="add" class="b" tabindex="0" role="button" aria-label="Add a log"><rect x="20" y="764" width="56" height="56"/><text class="ink" x="48" y="792" style="font-size:22px;letter-spacing:0">+</text></g>
+<g id="out" class="b" tabindex="0" role="button"><rect x="86" y="764" width="284" height="56"/><text class="ink" x="228" y="792">PUT OUT</text></g>
+</g>
+<g id="outUi" hidden>
+<g id="again" class="b" tabindex="0" role="button"><rect x="20" y="764" width="350" height="56"/><text class="ink" x="195" y="792">BUILD ANOTHER</text></g>
+</g>
+<text id="toast" class="s ink" x="195" y="730" style="opacity:0"></text>
+<g id="hint" style="opacity:0"><text class="s ink" x="195" y="772">TAP THE LOGS FOR THE TIME</text><text class="s ink" x="195" y="794">TAP THE FLAME FOR SOUND</text></g>
+</svg>
+<script>
+class DCLogic{}
+
+class Fire {
+h(x, y, s) {
+const n = Math.sin(x * 127.1 + y * 311.7 + s * 74.7) * 43758.5453;
+return n - Math.floor(n);
+}
+bayer(x, y) {
+const B = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+return (B[(y & 3) * 4 + (x & 3)] + 0.5) / 16;
+}
+componentDidMount() {
+this.mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+this.sync = () => { if (this.mq.matches || (this.props.mode ?? 'lit') === 'unlit') this.stop(); else this.start(); };
+this.mq.addEventListener('change', this.sync);
+this.sync();
+}
+componentDidUpdate() { if (this.sync) this.sync(); }
+componentWillUnmount() {
+this.stop();
+if (this.mq) this.mq.removeEventListener('change', this.sync);
+}
+start() {
+if (this.timer) return;
+this.timer = setInterval(() => { if (this.props.motion === 'rise') this.stepHeat(); this.setState({ f: ((this.state && this.state.f) || 0) + 1 }); }, 120);
+}
+stop() { clearInterval(this.timer); this.timer = null; }
+stepHeat() {
+const p = this.hp; if (!p || !this.heat) return;
+const N = 70, K = N / 39, hb = Math.floor(p[2] * K), hw = p[1] * K * 0.8, cx = 19.5 * K, decay = 1.15 / (p[0] * K);
+const h = this.heat;
+for (let y = 0; y < hb; y++) {
+for (let x = 0; x < N; x++) {
+const sx = Math.min(N - 1, Math.max(0, x + Math.floor(Math.random() * 3) - 1));
+const e = Math.abs(x - cx) / (hw * 1.6);
+h[y * N + x] = Math.max(0, h[(y + 1) * N + sx] - Math.random() * decay * 2 * (1 + e * e * 2));
+}
+}
+for (let x = 0; x < N; x++) h[hb * N + x] = Math.abs(x - cx) < hw ? 0.75 + Math.random() * 0.25 : 0;
+}
+buildLogs(slots, burn, mode, sq, dropSlot, dropT) {
+const order = slots.slice().sort((p, q) => p - q);
+const N = 70, R = 78, K = N / 39, C = 5;
+const L = [[3, 40, 26, 34.5, 2.6], [36, 40, 13, 34, 2.6], [20.5, 43.5, 18.5, 31, 2.7], [24, 42, 37, 37.5, 2.3]];
+let d = '';
+const taken = {};
+for (let y = Math.floor(24 * K); y < R; y++) {
+for (let x = 0; x < N; x++) {
+const gx = x / K, gy = y / K;
+let tone = -1, inside = false;
+for (let q = 0; q < order.length; q++) {
+const i = order[q];
+let a = L[i];
+if (i === dropSlot && dropT < 1) { const o = (1 - dropT) * (1 - dropT) * 14; a = [a[0], a[1] - o, a[2], a[3] - o, a[4]]; }
+const burning = mode === 'lit' && i === slots[slots.length - 1];
+const r = a[4] * (burning ? 1 - burn * 0.35 : 1);
+const vx = a[2] - a[0], vy = a[3] - a[1];
+const len2 = vx * vx + vy * vy;
+let t = ((gx - a[0]) * vx + (gy - a[1]) * vy) / len2;
+t = Math.max(0, Math.min(1, t));
+const px = a[0] + vx * t, py = a[1] + vy * t;
+const dist = Math.hypot(gx - px, gy - py);
+if (dist >= r + 0.62) continue;
+if (dist >= r) { tone = -1; inside = false; continue; }
+inside = true;
+if (burning && this.h(x, y, 3) < Math.pow(burn, 1.3) * 1.02) { tone = -1; continue; }
+const len = Math.sqrt(len2);
+let nx = -vy / len, ny = vx / len;
+if (ny < 0) { nx = -nx; ny = -ny; }
+const side = ((gx - px) * nx + (gy - py) * ny) / r;
+tone = (side > -0.72 && side < -0.12) ? 0.3 + this.h(Math.floor(t * len * 1.2), i, 8) * 0.5 : 1;
+if (dist > r - 0.42) tone = 1;
+else if (t > 0.9) tone = (Math.floor(dist * 1.9) % 2) ? 1 : 0.1;
+}
+if (inside) taken[x + ',' + y] = 1;
+if (tone > this.bayer(x, y)) d += sq(x, y, C * 0.84);
+}
+}
+return { d, taken };
+}
+renderVals() {
+const C = 5, N = 70, R = 78, K = N / 39;
+const logs0 = Math.max(0, Math.min(4, Number(this.props.logs ?? 4)));
+const sl = this.props.slots;
+const slots = (sl !== undefined && sl !== null) ? String(sl).split(',').filter((v) => v !== '').map(Number) : Array.from({ length: logs0 }, (v, k) => k);
+const logs = slots.length;
+const dropSlot = Number(this.props.dropSlot ?? -1), dropT = Math.round(Math.max(0, Math.min(1, Number(this.props.dropT ?? 1))) * 20) / 20;
+const burn = Math.round(Math.max(0, Math.min(1, Number(this.props.burn ?? 0))) * 50) / 50;
+const grow = Math.max(0, Math.min(1.4, Number(this.props.grow ?? 1)));
+const mode = this.props.mode ?? 'lit';
+const ink = this.props.ink ?? '#161616';
+const f = (this.state && this.state.f) || 0;
+const sq = (x, y, s) => {
+const o = (C - s) / 2;
+return 'M' + (x * C + o).toFixed(1) + ' ' + (y * C + o).toFixed(1) + 'h' + s.toFixed(1) + 'v' + s.toFixed(1) + 'h-' + s.toFixed(1) + 'z';
+};
+const key = slots.join('.') + '|' + burn + '|' + mode + '|' + dropSlot + '|' + dropT;
+if (this.logKey !== key) { this.logKey = key; this.logCache = this.buildLogs(slots, burn, mode, sq, dropSlot, dropT); }
+const taken = this.logCache.taken;
+let f1 = '', f2 = '', f3 = '';
+const g2 = Math.max(0, (grow - 0.1) / 0.9);
+if (mode === 'lit' && logs > 0 && grow < 0.45) {
+const n = Math.floor(1 + grow * 70);
+for (let k = 0; k < n; k++) {
+const an = this.h(k, 7, f >> 1) * 6.283, rr = this.h(k, 9, f >> 1) * (0.4 + grow * 9);
+f3 += sq(Math.round((19.5 + Math.cos(an) * rr) * K), Math.round((33.5 - Math.abs(Math.sin(an)) * rr) * K), C * 0.94);
+}
+}
+const sp = Number(this.props.sparks ?? -1);
+if (mode === 'lit' && sp >= 0 && sp < 1.6) {
+for (let k = 0; k < 18; k++) {
+if (this.h(k, 3, 5) < sp / 1.6) continue;
+const x = Math.round((19.5 + (this.h(k, 1, 5) - 0.5) * (6 + 20 * sp)) * K / 2) * 2;
+const y = Math.round((33 - sp * (7 + this.h(k, 2, 5) * 18) + sp * sp * 6) * K / 2) * 2;
+if (y > 0) f1 += sq(x, y, C * 0.72);
+}
+}
+if (mode === 'lit' && logs > 0 && g2 > 0.02) {
+const motion = this.props.motion ?? 'flicker';
+const last = logs === 1 ? 1 - Math.pow(burn, 3) * 0.75 : 1;
+const baseY = 37, H0 = (11 + 5 * logs - burn * 5) * g2 * last, W = (4.5 + 1.7 * logs - burn * 1.7) * (0.45 + 0.55 * Math.min(1, g2)) * (0.5 + 0.5 * last);
+this.hp = [H0, W, baseY];
+const slow = motion === 'breath';
+const nf = slow ? Math.floor(f / 5) : f;
+if (motion === 'flicker') {
+const t = f * 0.22;
+const Wm = W * 1.12;
+const H = H0 * (1 + 0.04 * Math.sin(t * 1.9));
+const licks = [[-0.34, 0.5, 0], [0.02, 0.74, 2.2], [0.33, 0.58, 4.1]];
+const sf = Math.floor(f / 6);
+for (let y = Math.max(0, Math.floor((baseY - H) * K) - 1); y <= baseY * K; y++) {
+const gy = y / K;
+const u = (baseY - gy) / H;
+if (u < 0 || u > 1) continue;
+const cx = 19.5 - 2.6 * u * u + Math.sin(t + u * 3) * 1.3 * Math.pow(u, 1.5);
+const w = Wm * (0.6 + 0.4 * Math.min(1, u / 0.35)) * (u < 0.35 ? 1 : Math.pow((1 - u) / 0.65, 0.8)) * (1 + 0.09 * Math.sin(u * 12 - t * 2.5)) + 0.3;
+for (let x = 0; x < N; x++) {
+if (taken[x + ',' + y]) continue;
+const gx = x / K;
+const v = 1 - Math.abs(gx - cx) / w;
+if (v <= 0) continue;
+const inner = 0.3 + 0.28 * u;
+let lvl = v > inner ? 2 : 1;
+let mix = false;
+for (let i = 0; i < 3; i++) {
+const l = licks[i];
+const ul = (baseY - gy) / (H * l[1] * (0.85 + 0.15 * Math.sin(t * 2.3 + l[2])));
+if (ul < 0 || ul > 1) continue;
+const lcx = cx + l[0] * Wm * (1 - ul * 0.6) + Math.sin(t * 1.6 + ul * 4 + l[2]) * 0.5;
+const lw = Wm * 0.26 * (0.5 + 0.5 * Math.min(1, ul / 0.25)) * Math.pow(1 - ul, 0.7) + 0.15;
+const lv = 1 - Math.abs(gx - lcx) / lw;
+if (lv > 0.6) lvl = 3; else if (lv > 0.05) { if (lvl < 2) lvl = 2; mix = true; }
+}
+if (u < 0.12 && v > 0.45) lvl = 3;
+if (mix && lvl === 2 && ((x >> 1) + (y >> 1)) % 2 === 0) lvl = 3;
+const ex = x & 1, ey = y & 1;
+if (lvl === 1 && v > 0.16 && this.h(x >> 1, y >> 1, sf % 7 + 11) < 0.45) continue;
+if (lvl === 3) f3 += sq(x, y, C * 0.94);
+else if (ex === 0 && ey === 0) { if (lvl === 2) f2 += sq(x, y, C * 0.7); else f1 += sq(x, y, C * 0.7); }
+else if (lvl === 2 && ex === 1 && ey === 1) f2 += sq(x, y, C * 0.7);
+}
+}
+} else if (motion === 'rise') {
+if (!this.heat || this.heatKey !== key) {
+this.heatKey = key; this.heat = new Float32Array(N * (R + 2));
+for (let i = 0; i < 110; i++) this.stepHeat();
+}
+const hb = Math.floor(baseY * K);
+for (let y = 0; y <= hb; y++) {
+for (let x = 0; x < N; x++) {
+if (taken[x + ',' + y]) continue;
+const v = this.heat[y * N + x];
+if (v > 0.1) f2 += sq(x, y, C * Math.min(0.7, 0.16 + v * 0.6));
+}
+}
+} else {
+const t = slow ? f * 0.09 : f * 0.35;
+const H = H0 * (slow ? 1 + 0.07 * Math.sin(t * 1.3) : 1);
+const amp = slow ? 0.6 : 1.8;
+const many = motion === 'tongues';
+const tg = many ? [[-0.5, 0.7, 1.9, 0], [0, 1, 1.3, 2], [0.5, 0.78, 1.6, 4]] : [[0, 1, 0, 0]];
+for (let y = Math.max(0, Math.floor((baseY - H - 3) * K)); y <= baseY * K; y++) {
+const gy = y / K;
+for (let x = 0; x < N; x++) {
+if (taken[x + ',' + y]) continue;
+const gx = x / K;
+let best = -9;
+for (let i = 0; i < tg.length; i++) {
+const g = tg[i];
+const Hi = H * g[1] * (g[2] ? 0.8 + 0.2 * Math.sin(t * g[2] + g[3]) : 1);
+const u = (baseY - gy) / Hi;
+if (u < 0 || u > 1.1) continue;
+const cx = 19.5 + g[0] * W + Math.sin(t + u * 5 + g[3]) * amp * u + Math.sin(t * 1.7 + u * 9 + g[3]) * amp * 0.5 * u;
+const w = (many ? W * 0.5 : W) * Math.pow(Math.max(0, 1 - u), 0.7) * (0.8 + 0.2 * Math.sin(u * 7 - t * 1.3)) + 0.6;
+const dx = Math.abs(gx - cx) / w;
+if (dx > 1.25) continue;
+let v = (1 - dx) * (1.05 - u * 0.55);
+if (!many && dx < 0.4 && u < 0.5) v -= 0.3;
+if (v > best) best = v;
+}
+if (best < -1) continue;
+const v = best + (this.h(x, y + nf, 1) - 0.5) * (slow ? 0.45 : 0.7);
+if (v > 0.1) f2 += sq(x, y, C * Math.min(0.7, 0.2 + v * 0.5));
+}
+}
+}
+}
+if (mode === 'out') {
+for (let y = R - 10; y < R - 1; y++) {
+for (let x = Math.floor(N * 0.2); x < N * 0.8; x++) {
+const edge = Math.abs(x - N / 2) / (N * 0.3) + (R - 2 - y) * 0.11;
+if (this.h(x, y, 4) > 0.2 + edge * 0.65) {
+const hot = this.h(x, y + Math.floor(f / 5), 5) > 0.93;
+if (hot) f3 += sq(x, y, C * 0.84); else f2 += sq(x, y, C * (0.3 + this.h(x, y, 6) * 0.35));
+}
+}
+}
+for (let y = Math.floor(R * 0.18); y < R * 0.84; y++) {
+const cx = N / 2 + Math.sin(f * 0.15 + y * 0.22) * 3.5;
+for (let x = 20; x < 50; x++) {
+if (Math.abs(x - cx) < 2.6 && this.h(x, y + f, 2) > 0.9) f1 += sq(x, y, C * 0.3);
+}
+}
+}
+let c = [ink, ink, ink];
+if ((this.props.flame ?? 'mono') === 'color') {
+const v = [1, 3, 5].map((i) => parseInt(ink.slice(i, i + 2), 16) / 255);
+const light = 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2] > 0.4;
+c = light ? ['#E5482D', '#FF9A3D', '#FFE08A'] : ['#E8641B', '#D8341C', '#7A1408'];
+}
+return { logsD: this.logCache.d || 'M0 0', f1: f1 || 'M0 0', f2: f2 || 'M0 0', f3: f3 || 'M0 0', c1: c[0], c2: c[1], c3: c[2], ink: ink };
+}
+}
+
+function smoke(str, left, burn, age) {
+const F = { 0: '111101101101111', 1: '010110010010111', 2: '111001111100111', 3: '111001111001111', 4: '101101111001001', 5: '111100111001111', 6: '111100111101111', 7: '111001010010010', 8: '111101111101111', 9: '111101111001111' };
+const P = 10, S = 3;
+const hh = (p, q, r) => { const n = Math.sin(p * 12.9898 + q * 78.233 + r * 37.7) * 43758.5453; return n - Math.floor(n); };
+const dot = (x, y) => (x >= 10 && x <= 370 && y > 20) ? 'M' + (x + 3) + ' ' + (y + 3) + 'h4v4h-4z' : '';
+const tip = 300 + 332 - (11 + 5 * left - burn * 5) * 8.97;
+const bottom = Math.round((tip - 50) / P) * P;
+const top = bottom - 5 * S * P;
+const w = (str.length * 4 - 1) * S * P;
+const x0 = Math.round((170 - w / 2) / P) * P;
+const tick = Math.floor(age * 4);
+const out = age > 3.8 ? (age - 3.8) / 1.2 : 0;
+let d = '';
+for (let ci = 0; ci < str.length; ci++) {
+const g = F[str[ci]]; if (!g) continue;
+for (let r = 0; r < 5; r++) for (let c = 0; c < 3; c++) {
+if (g[r * 3 + c] !== '1') continue;
+for (let a = 0; a < S; a++) for (let b = 0; b < S; b++) {
+const row = r * S + b, up = 14 - row;
+if (age * 22 < up) continue;
+let x = x0 + (ci * 4 * S + c * S + a) * P + Math.round(Math.sin(age * 1.6 + row * 0.4) * 1.1) * P;
+let y = top + row * P;
+if (hh(x, y, tick) < 0.06 + (up / 14) * 0.22 + out * (0.45 + up / 14)) continue;
+if (out > 0) { y -= Math.round(out * 4 * hh(x, y, 1)) * P; x += Math.round(out * 3 * hh(y, x, 2)) * P; }
+d += dot(x, y);
+}
+}
+}
+for (let y = bottom + P; y < tip - 5; y += P) {
+for (let k = 0; k < 2; k++) {
+const x = Math.round((170 + (k ? 12 : -8) + Math.sin(age * 2 + y * 0.05 + k * 2) * 10) / P) * P;
+if (hh(x, y, tick) > 0.2 + out * 0.6) d += dot(x, y);
+}
+}
+if (age > 0.7) for (let k = 0; k < 14; k++) {
+const x = x0 + (Math.floor(hh(k, 1, tick >> 2) * (w / P + 4)) - 2) * P;
+const y = top - P - Math.floor(hh(k, 2, tick >> 2) * 8 + out * 4) * P;
+d += dot(x, y);
+}
+return d;
+}
+
+class Snd {
+  constructor(){ this.level=0.5; this.on=false; }
+  init(){
+    if(this.ac){ if(this.ac.state==='suspended'){ try{this.ac.resume();}catch(e){} } return true; }
+    const AC=window.AudioContext||window.webkitAudioContext; if(!AC) return false;
+    const ac=this.ac=new AC(), sr=ac.sampleRate;
+    const master=this.master=ac.createGain(); master.gain.value=0.9; master.connect(ac.destination);
+    const bus=this.bus=ac.createGain(); bus.gain.value=0.0001; bus.connect(master);
+    const fx=this.fxBus=ac.createGain(); fx.gain.value=1; fx.connect(master);
+    const brown=this.brown=ac.createBuffer(2,sr*5,sr);
+    for(let ch=0;ch<2;ch++){ const d=brown.getChannelData(ch); let last=0; for(let i=0;i<d.length;i++){ last=(last+0.02*(Math.random()*2-1))/1.02; d[i]=last*3.5; } }
+    const white=this.white=ac.createBuffer(1,sr*2,sr); const wd=white.getChannelData(0); for(let i=0;i<wd.length;i++) wd[i]=Math.random()*2-1;
+    const ir=ac.createBuffer(2,Math.floor(sr*0.4),sr);
+    for(let ch=0;ch<2;ch++){ const d=ir.getChannelData(ch); for(let i=0;i<d.length;i++) d[i]=(Math.random()*2-1)*Math.pow(1-i/d.length,3); }
+    const verb=this.verb=ac.createConvolver(); verb.buffer=ir; const wet=ac.createGain(); wet.gain.value=0.22; verb.connect(wet);
+    this.wetBus=ac.createGain(); wet.connect(this.wetBus); this.wetBus.connect(master);
+    const layer=(buf,type,freq,q,gain)=>{ const src=ac.createBufferSource(); src.buffer=buf; src.loop=true; const f=ac.createBiquadFilter(); f.type=type; f.frequency.value=freq; f.Q.value=q; const g=ac.createGain(); g.gain.value=gain; src.connect(f); f.connect(g); g.connect(bus); src.start(0,Math.random()*1.5); return g; };
+    const roar=layer(brown,'lowpass',180,0.5,0.7), body=layer(brown,'bandpass',420,0.7,0.25), flut=layer(white,'bandpass',900,0.6,0.02), hiss=layer(white,'highpass',5200,0.5,0.005);
+    this.rec=false;
+    try{ fetch('fire.mp3').then((r)=>r.ok?r.arrayBuffer():Promise.reject()).then((b)=>ac.decodeAudioData(b)).then((buf)=>{ const src=ac.createBufferSource(); src.buffer=buf; src.loop=true; const g=ac.createGain(); g.gain.value=0.9; src.connect(g); g.connect(bus); src.start(); this.rec=true; }).catch(()=>{}); }catch(e){}
+    this.lfoT=setInterval(()=>{ const now=ac.currentTime, lv=0.45+0.55*this.level, k=this.rec?0.25:1;
+      roar.gain.setTargetAtTime((0.45+Math.random()*0.4)*lv*k,now,0.7); body.gain.setTargetAtTime((0.12+Math.random()*0.22)*lv*k,now,0.5);
+      flut.gain.setTargetAtTime((0.006+Math.random()*0.03)*lv*k,now,0.25); hiss.gain.setTargetAtTime((0.002+Math.random()*0.007)*k,now,0.4); },350);
+    const step=()=>{ if(this.on&&ac.state==='running'){ const now=ac.currentTime, lv=this.level;
+        const burst=Math.random()<0.2+0.15*lv; const n=burst?3+Math.floor(Math.random()*9):(Math.random()<0.55?1:0);
+        for(let k=0;k<n;k++) this.hit(now+Math.random()*(burst?0.35:0.1),0.03+0.7*Math.pow(Math.random(),4),0.002+Math.random()*0.007,'highpass',1400+Math.random()*3500,0.7,bus);
+        if(Math.random()<0.07+0.06*lv) this.pop(now+Math.random()*0.2,0.3+Math.random()*0.5,bus); }
+      this.popT=setTimeout(step,70+Math.random()*(420-200*this.level)); };
+    step(); return true;
+  }
+  hit(t,amp,dur,type,freq,q,bus){ const ac=this.ac; const src=ac.createBufferSource(); src.buffer=this.white; const f=ac.createBiquadFilter(); f.type=type; f.frequency.value=freq; f.Q.value=q; const g=ac.createGain(); g.gain.setValueAtTime(amp,t); g.gain.exponentialRampToValueAtTime(0.0001,t+dur); src.connect(f); f.connect(g);
+    if(ac.createStereoPanner){ const p=ac.createStereoPanner(); p.pan.value=Math.random()*1.4-0.7; g.connect(p); p.connect(bus); p.connect(this.verb); } else { g.connect(bus); g.connect(this.verb); }
+    src.start(t,Math.random()*1.8,dur+0.02); }
+  pop(t,a,bus){ this.hit(t,a,0.004,'highpass',2000,0.7,bus); this.hit(t,a*0.8,0.04+Math.random()*0.07,'bandpass',250+Math.random()*700,2.5,bus); }
+  swell(buf,t,dur,type,f0,f1,q,peak,bus){ const ac=this.ac; const src=ac.createBufferSource(); src.buffer=buf; src.loop=true; const f=ac.createBiquadFilter(); f.type=type; f.Q.value=q; f.frequency.setValueAtTime(f0,t); f.frequency.exponentialRampToValueAtTime(f1,t+dur); const g=ac.createGain(); g.gain.setValueAtTime(0.0001,t); g.gain.linearRampToValueAtTime(peak,t+dur*0.25); g.gain.exponentialRampToValueAtTime(0.0001,t+dur); src.connect(f); f.connect(g); g.connect(bus); src.start(t,Math.random()); src.stop(t+dur+0.05); }
+  setOn(on){ this.on=on; if(!this.ac) return; const now=this.ac.currentTime; this.bus.gain.cancelScheduledValues(now); this.bus.gain.setTargetAtTime(on?1:0.0001,now,on?0.8:0.3); }
+  fx(name){ if(!this.ac||this.ac.state!=='running') return; const ac=this.ac, t=ac.currentTime+0.02, always=name==='end'; if(!always&&!this.on) return; const bus=always?this.fxBus:this.bus;
+    if(name==='ignite'){ this.swell(this.white,t,0.9,'bandpass',300,1800,0.8,0.14,bus); for(let k=0;k<6;k++) this.hit(t+0.5+Math.random()*0.8,0.2+Math.random()*0.4,0.004,'highpass',2500,0.7,bus); }
+    else if(name==='add'){ this.swell(this.brown,t+0.35,0.25,'lowpass',260,90,0.7,1.1,bus); this.swell(this.white,t+0.4,0.9,'bandpass',500,900,0.8,0.1,bus); for(let k=0;k<8;k++) this.hit(t+0.4+Math.random()*0.6,0.15+Math.random()*0.5,0.004,'highpass',2200,0.7,bus); }
+    else if(name==='collapse'){ this.swell(this.brown,t,0.4,'lowpass',220,70,0.7,1.2,bus); for(let k=0;k<10;k++) this.hit(t+Math.random()*0.6,0.15+Math.random()*0.6,0.004,'highpass',2200,0.7,bus); this.swell(this.white,t+0.05,1.1,'highpass',3500,5000,0.5,0.06,bus); }
+    else if(name==='end'){ this.swell(this.brown,t,0.5,'lowpass',240,60,0.7,1.3,bus); this.swell(this.brown,t+0.7,0.45,'lowpass',200,60,0.7,1.0,bus); for(let k=0;k<16;k++) this.pop(t+Math.random()*1.4,0.2+Math.random()*0.6,bus); this.swell(this.white,t+0.1,3.2,'highpass',3000,6000,0.5,0.1,bus); }
+    else if(name==='douse'){ this.swell(this.white,t,1.6,'highpass',2500,6500,0.5,0.14,bus); }
+  }
+}
+const $=(id)=>document.getElementById(id);
+const DEMO=location.hash==='#demo';
+const LOG=DEMO?15000:900000, KEY='burning-time-v2'+(DEMO?'-demo':'');
+const S={st:'set',setLogs:2,slots:[],startAt:0,endAt:0,sound:false,hinted:false};
+try{Object.assign(S,JSON.parse(localStorage.getItem(KEY))||{});}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){}};
+S.setLogs=Math.max(1,Math.min(4,S.setLogs|0||2));
+if(!Array.isArray(S.slots))S.slots=[];
+if(S.st==='burning'&&Date.now()>=S.endAt){S.st='out';S.slots=[];}
+const fire=new Fire(); fire.state={f:0};
+const snd=new Snd();
+let shownAt=-1, toastT=0, lock=null, needAudio=S.st==='burning', evAt=-1e9, addAt=-1e9, dropSlot=-1, live=false, tapped=false;
+function toast(t){const e=$('toast');e.textContent=t;e.style.opacity=1;clearTimeout(toastT);toastT=setTimeout(()=>{e.style.opacity=0;},1600);}
+async function awake(){try{if(navigator.wakeLock&&S.st==='burning')lock=await navigator.wakeLock.request('screen');}catch(e){}}
+function ui(){
+  const set=S.st==='set', burning=S.st==='burning', up=burning&&shownAt>=0;
+  const hide=(id,h)=>$(id).toggleAttribute('hidden',h);
+  hide('setUi',!set); hide('outUi',S.st!=='out'); hide('burnUi',!up);
+  hide('logs',!burning); hide('flame',!burning);
+  if(!up){$('smoke').setAttribute('d','M0 0');}
+}
+function state(){
+  const now=Date.now(), rem=S.endAt-now, left=Math.max(1,Math.ceil(rem/LOG));
+  return {rem:rem,left:left,burn:Math.max(0,Math.min(1,1-(rem-(left-1)*LOG)/LOG)),grow:Math.min(1,(now-S.startAt)/3200)};
+}
+function frame(){
+  if(document.hidden)return;
+  const now=Date.now();
+  if(S.st==='burning'){
+    let v=state();
+    if(v.rem<=0){finish(true);}
+    else{
+      let fell=false;
+      while(S.slots.length>v.left){S.slots.pop();fell=true;}
+      if(fell){save();if(live){evAt=now;snd.fx('collapse');}}
+      live=true;
+      const te=(now-evAt)/1000, ta=(now-addAt)/1000;
+      let mul=1;
+      if(te<1.2)mul*=1-0.3*(1-te/1.2);
+      if(ta>0.4&&ta<1.2)mul*=1+0.28*Math.sin(Math.PI*(ta-0.4)/0.8);
+      const sp=te<1.6?te:(ta>0.35&&ta<1.95?ta-0.35:-1);
+      fire.props={slots:S.slots.join(','),burn:v.burn,grow:v.grow*mul,mode:'lit',ink:'#F2F0E8',sparks:sp,dropSlot:dropSlot,dropT:Math.min(1,ta/0.4)};
+      snd.level=v.grow*(v.left-v.burn)/4;
+      if(shownAt>=0){
+        const age=(performance.now()-shownAt)/1000;
+        if(age>=5){shownAt=-1;ui();}
+        else{const sm=$('smoke');sm.setAttribute('d',smoke(String(Math.ceil(v.rem/(DEMO?1000:60000))),v.left,v.burn,age)||'M0 0');sm.style.opacity=Math.max(0,Math.min(1,age/0.4,5-age));}
+      }
+    }
+  }
+  if(S.st==='set')fire.props={logs:S.setLogs,mode:'unlit',ink:'#F2F0E8'};
+  if(S.st==='out')fire.props={slots:'',mode:'out',ink:'#F2F0E8'};
+  const r=fire.renderVals();
+  $('f1').setAttribute('d',r.f1);$('f2').setAttribute('d',r.f2);$('f3').setAttribute('d',r.f3);$('lg').setAttribute('d',r.logsD);
+}
+function start(){
+  const now=Date.now();
+  S.st='burning';S.slots=Array.from({length:S.setLogs},(v,k)=>k);S.startAt=now;S.endAt=now+S.setLogs*LOG;save();
+  shownAt=-1;needAudio=false;live=true;evAt=addAt=-1e9;dropSlot=-1;
+  snd.init();snd.setOn(S.sound);snd.fx('ignite');
+  awake();ui();frame();
+  if(!S.hinted){S.hinted=true;save();const h=$('hint');setTimeout(()=>{if(S.st==='burning'&&shownAt<0&&!tapped)h.style.opacity=.7;},3600);setTimeout(()=>{h.style.opacity=0;},10000);}
+}
+function finish(natural){
+  S.st='out';S.slots=[];save();shownAt=-1;live=false;$('hint').style.opacity=0;
+  if(natural){snd.fx('end');try{if(navigator.vibrate)navigator.vibrate([250,120,250]);}catch(e){}}else snd.fx('douse');
+  snd.setOn(false);
+  try{if(lock)lock.release();}catch(e){}lock=null;ui();
+}
+function showTime(){if(S.st!=='burning')return;tapped=true;shownAt=performance.now();$('hint').style.opacity=0;ui();frame();}
+function setSound(on){S.sound=on;save();snd.init();snd.setOn(on&&S.st==='burning');toast(on?'SOUND ON':'SOUND OFF');}
+function addLog(){
+  if(S.st!=='burning')return;
+  if(S.slots.length>=4){toast('FOUR LOGS IS THE MOST');}
+  else{const free=[0,1,2,3].find((i)=>!S.slots.includes(i));S.slots.unshift(free);S.endAt+=LOG;save();dropSlot=free;addAt=Date.now();snd.fx('add');}
+  shownAt=performance.now();frame();
+}
+function bind(id,fn){const e=$(id);e.addEventListener('click',fn);e.addEventListener('keydown',(k)=>{if(k.key==='Enter'||k.key===' '){k.preventDefault();fn();}});}
+bind('less',()=>{S.setLogs=Math.max(1,S.setLogs-1);save();frame();});
+bind('more',()=>{S.setLogs=Math.min(4,S.setLogs+1);save();frame();});
+bind('start',start);
+bind('logs',showTime);
+bind('flame',()=>setSound(!S.sound));
+bind('add',addLog);
+bind('out',()=>finish(false));
+bind('again',()=>{S.st='set';save();ui();frame();});
+addEventListener('pointerdown',()=>{if(needAudio&&S.st==='burning'){needAudio=false;snd.init();snd.setOn(S.sound);}},true);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){awake();frame();}});
+const still=window.matchMedia('(prefers-reduced-motion: reduce)');
+setInterval(()=>{if(document.hidden)return;if(!still.matches)fire.state.f++;frame();},120);
+if(S.st==='burning')awake();
+ui();frame();
+if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(()=>{});}
+</script>
+</body>
+</html>
