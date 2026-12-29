@@ -392,7 +392,8 @@ const HASH=location.hash.slice(1), DEMO=HASH==='demo';
 const LOG=DEMO?15000:900000, STICK=LOG/3, KEY='burning-time-v2'+(DEMO?'-demo':'');
 const S={st:'set',units:6,slots:[],startAt:0,endAt:0,sound:false,hinted:false,geo:null,wx:null};
 try{Object.assign(S,JSON.parse(localStorage.getItem(KEY))||{});}catch(e){}
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){}};
+const tell=()=>{try{if(window.Android)window.Android.state(JSON.stringify({st:S.st,endAt:S.endAt,logs:S.slots.length,log:LOG}));}catch(e){}};
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){}tell();};
 if(S.setLogs&&!S.unitsSet){S.units=S.setLogs*3;}delete S.setLogs;S.unitsSet=true;
 S.units=Math.max(1,Math.min(12,S.units|0||6));
 if(!Array.isArray(S.slots))S.slots=[];
@@ -532,9 +533,10 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden){awake();f
 const still=window.matchMedia('(prefers-reduced-motion: reduce)');
 setInterval(()=>{if(document.hidden)return;if(!still.matches)fire.state.f++;frame();},120);
 if(S.st==='burning'){awake();armEnd();prevSticks=state().sticks;}
+tell();
 weather(false);setInterval(()=>{if(!document.hidden)weather(false);},600000);
 ui();frame();
-if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(()=>{});}
+if('serviceWorker' in navigator&&!window.Android){navigator.serviceWorker.register('sw.js').catch(()=>{});}
 </script>
 </body>
 </html>

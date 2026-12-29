@@ -1,0 +1,34 @@
+plugins { id 'com.android.application' }
+
+def build = (System.getenv("VERSION_CODE") ?: "1") as int
+
+android {
+    namespace 'io.github.sarrach.burningtime'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'io.github.sarrach.burningtime'
+        minSdk 26
+        targetSdk 34
+        versionCode build
+        versionName "1.0.${build}"
+    }
+    signingConfigs {
+        // The key is never stored in the repository. The build takes it from
+        // GitHub secrets, or makes a throwaway one when no secret is set.
+        shared {
+            storeFile file('../signing.keystore')
+            storePassword System.getenv("KEYSTORE_PASSWORD") ?: 'throwaway'
+            keyAlias 'burningtime'
+            keyPassword System.getenv("KEYSTORE_PASSWORD") ?: 'throwaway'
+        }
+    }
+    buildTypes {
+        release { signingConfig signingConfigs.shared; minifyEnabled false }
+        debug { signingConfig signingConfigs.shared }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    lint { checkReleaseBuilds false; abortOnError false }
+}
