@@ -103,12 +103,12 @@ const L = [[3, 40, 26, 34.5, 2.6], [36, 40, 13, 34, 2.6], [20.5, 43.5, 18.5, 31,
 let d = '';
 const taken = {};
 const items = order.map((i) => {
-let a = L[i];
+let a = L[i]; a = [19.5 + (a[0] - 19.5) * 0.93, a[1], 19.5 + (a[2] - 19.5) * 0.93, a[3], a[4]];
 if (i === dropSlot && dropT < 1) { const o = (1 - dropT) * (1 - dropT) * 14; a = [a[0], a[1] - o, a[2], a[3] - o, a[4]]; }
 return { a: a, i: i, burning: mode === 'lit' && sticks === 0 && i === slots[slots.length - 1], b: burn, stick: false };
 });
 for (let j = 0; j < sticks; j++) items.push({ a: ST[j], i: 10 + j, burning: mode === 'lit' && j === sticks - 1, b: stickBurn, stick: true });
-for (let y = Math.floor(24 * K); y < R; y++) {
+for (let y = Math.floor(24 * K); y < R + 8; y++) {
 for (let x = 0; x < N; x++) {
 const gx = x / K, gy = y / K;
 let tone = -1, inside = false;
