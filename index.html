@@ -438,9 +438,9 @@ function ashD(n){
   if(n===ashKey)return ashCache;
   const hh=(p,q)=>{const v=Math.sin(p*12.9898+q*78.233)*43758.5453;return v-Math.floor(v);};
   const m=Math.min(n,36);let d='';
-  const dots=m?10+m*7:0, half=46+m*3.4, tall=6+m*0.55;
+  const dots=m?14+m*9:0, half=40+m*2.2, tall=10+m*1.1;
   for(let k=0;k<dots;k++){
-    const u=(hh(k,11)+hh(k,12)+hh(k,13))/1.5-1, x=195+u*half, y=742-hh(k,14)*hh(k,15)*tall*(1-u*u);
+    const u=(hh(k,11)+hh(k,12)+hh(k,13))/1.5-1, x=195+u*half, y=702-hh(k,14)*hh(k,15)*tall*(1-u*u);
     d+='M'+(Math.round(x/5)*5+1)+' '+(Math.round(y/5)*5+1)+'h3v3h-3z';
   }
   ashKey=n;ashCache=d||'M0 0';return ashCache;
