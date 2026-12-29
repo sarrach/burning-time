@@ -10,9 +10,19 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.graphics.BitmapFactory;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
 import android.os.Build;
 import android.widget.RemoteViews;
+
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 
 /** What the fire looks like outside the app: the alarm at the end, the widget, the lock screen. */
 final class Fire {
@@ -33,20 +43,70 @@ final class Fire {
     }
 
     /** State coming from the page. Ignored when the page has not yet seen a change made outside it. */
-    static boolean save(Context c, String st, long startAt, long endAt, int logs, long log, int units, int seenRev) {
+    static boolean save(Context c, String st, long startAt, long endAt, String slots, long log, int units, int seenRev) {
         SharedPreferences p = prefs(c);
         if (seenRev != p.getInt("rev", 0)) return false;
         SharedPreferences.Editor e = p.edit().putString("st", st).putLong("startAt", startAt).putLong("endAt", endAt)
-                .putInt("logs", logs).putLong("log", log > 0 ? log : LOG).putBoolean("natural", false);
+                .putString("slots", slots).putLong("log", log > 0 ? log : LOG).putBoolean("natural", false);
         if (units > 0) e.putInt("units", units);
         e.apply();
         return true;
     }
 
+    /** Settings and weather from the page. Only the page changes the settings, so these always count. */
+    static void saveSettings(Context c, JSONObject o) {
+        SharedPreferences p = prefs(c);
+        SharedPreferences.Editor e = p.edit().putBoolean("quietOn", o.optBoolean("quiet", true))
+                .putBoolean("nightOn", o.optBoolean("night", true)).putBoolean("wxOn", o.optBoolean("weather", true));
+        if (o.has("lat")) e.putFloat("lat", (float) o.optDouble("lat")).putFloat("lon", (float) o.optDouble("lon"));
+        if (o.optLong("wxAt", 0) >= p.getLong("wxAt", 0)) putWeather(e, o.optLong("wxAt", 0), o.optDouble("rain", 0), o.optDouble("snow", 0), o.optDouble("wind", 0));
+        e.apply();
+    }
+
+    private static void putWeather(SharedPreferences.Editor e, long at, double rain, double snow, double wind) {
+        e.putLong("wxAt", at).putFloat("rain", (float) rain).putFloat("snow", (float) snow).putFloat("wind", (float) wind);
+    }
+
+    /** The app keeps the weather fresh while it is open. This does it for the pictures while it is closed. */
+    static boolean weatherIsOld(Context c) {
+        SharedPreferences p = prefs(c);
+        return p.getBoolean("wxOn", true) && p.contains("lat") && System.currentTimeMillis() - p.getLong("wxAt", 0) > 1500000L;
+    }
+
+    /** Uses the network, so never call it on the main thread. Same service and same scales as index.html. */
+    static void fetchWeather(Context c) {
+        SharedPreferences p = prefs(c);
+        HttpURLConnection h = null;
+        try {
+            h = (HttpURLConnection) new URL("https://api.open-meteo.com/v1/forecast?latitude=" + oneDecimal(p.getFloat("lat", 0))
+                    + "&longitude=" + oneDecimal(p.getFloat("lon", 0)) + "&current=rain,showers,snowfall,wind_speed_10m").openConnection();
+            h.setConnectTimeout(3500);
+            h.setReadTimeout(3500);
+            ByteArrayOutputStream buf = new ByteArrayOutputStream();
+            try (InputStream in = h.getInputStream()) {
+                byte[] b = new byte[4096];
+                for (int n; (n = in.read(b)) > 0; ) buf.write(b, 0, n);
+            }
+            JSONObject o = new JSONObject(buf.toString("UTF-8")).getJSONObject("current");
+            SharedPreferences.Editor e = p.edit();
+            putWeather(e, System.currentTimeMillis(), part((o.optDouble("rain", 0) + o.optDouble("showers", 0)) / 2.5),
+                    part(o.optDouble("snowfall", 0) / 0.8), part((o.optDouble("wind_speed_10m", 0) - 10) / 35));
+            e.apply();
+        } catch (Exception e) {
+            // No connection: the pictures go on with the last weather until it is too old to show.
+        } finally {
+            if (h != null) h.disconnect();
+        }
+    }
+
+    private static String oneDecimal(float v) { return String.format(java.util.Locale.US, "%.1f", v); }
+
+    private static double part(double v) { return Double.isNaN(v) ? 0 : Math.max(0, Math.min(1, v)); }
+
     static String json(Context c) {
         SharedPreferences p = prefs(c);
         return "{\"st\":\"" + p.getString("st", "set") + "\",\"startAt\":" + p.getLong("startAt", 0)
-                + ",\"endAt\":" + p.getLong("endAt", 0) + ",\"logs\":" + p.getInt("logs", 0)
+                + ",\"endAt\":" + p.getLong("endAt", 0) + ",\"logs\":" + slots(c).length
                 + ",\"natural\":" + p.getBoolean("natural", false) + ",\"rev\":" + p.getInt("rev", 0) + "}";
     }
 
@@ -61,6 +121,16 @@ final class Fire {
         if (a != null) a.pull();
     }
 
+    /** Which of the four places in the pile hold a log. The last one burns first. */
+    private static int[] slots(Context c) {
+        String s = prefs(c).getString("slots", "");
+        if (s.isEmpty()) return new int[0];
+        String[] parts = s.split(",");
+        int[] r = new int[parts.length];
+        for (int i = 0; i < r.length; i++) r[i] = Integer.parseInt(parts[i]) & 3;
+        return r;
+    }
+
     /** Light a fire from outside the app. A unit is five minutes; three units make a log. */
     static void light(Context c, int units) {
         if (burning(c)) return;
@@ -68,16 +138,22 @@ final class Fire {
         units = Math.max(1, Math.min(12, units));
         long now = System.currentTimeMillis();
         bump(c).putString("st", "burning").putLong("startAt", now).putLong("endAt", now + units * (LOG / 3))
-                .putInt("logs", units / 3).putLong("log", LOG).putBoolean("natural", false).apply();
+                .putString("slots", "0,1,2,3".substring(0, Math.max(0, units / 3 * 2 - 1))).putLong("log", LOG).putBoolean("natural", false).apply();
         changed(c);
     }
 
     static void addLog(Context c) {
         if (!burning(c)) return;
         SharedPreferences p = prefs(c);
-        int logs = p.getInt("logs", 0);
-        if (logs >= 4) return;
-        bump(c).putInt("logs", logs + 1).putLong("endAt", p.getLong("endAt", 0) + p.getLong("log", LOG)).apply();
+        // Drop logs that have already burned, then put the new one in the first free place, as the page does.
+        String kept = "";
+        int[] all = slots(c);
+        int left = logsLeft(c);
+        if (left >= 4) return;
+        for (int i = 0; i < left; i++) kept += "," + all[i];
+        int free = 0;
+        while (kept.contains("," + free)) free++;
+        bump(c).putString("slots", free + kept).putLong("endAt", p.getLong("endAt", 0) + p.getLong("log", LOG)).apply();
         changed(c);
     }
 
@@ -109,6 +185,7 @@ final class Fire {
         SharedPreferences p = prefs(c);
         try {
             if (!nm.isNotificationPolicyAccessGranted()) return;
+            on = on && p.getBoolean("quietOn", true);
             boolean ours = p.getBoolean("quiet", false);
             if (on && !ours) {
                 p.edit().putBoolean("quiet", true).putInt("quietBefore", nm.getCurrentInterruptionFilter()).apply();
@@ -126,21 +203,43 @@ final class Fire {
         long log = p.getLong("log", LOG);
         long rem = p.getLong("endAt", 0) - System.currentTimeMillis();
         int byTime = (int) Math.ceil(rem / (double) log);
-        return Math.max(0, Math.min(p.getInt("logs", 0), byTime));
+        return Math.max(0, Math.min(slots(c).length, byTime));
     }
 
-    static int picture(Context c) {
-        String st = prefs(c).getString("st", "set");
+    /** The fire as it is right now: logs, kindling, how far they have burned, and the weather. */
+    private static FireArt art(Context c) {
+        SharedPreferences p = prefs(c);
+        FireArt a = new FireArt();
         if (burning(c)) {
-            switch (logsLeft(c)) {
-                case 0: return R.drawable.fire_0;
-                case 1: return R.drawable.fire_1;
-                case 2: return R.drawable.fire_2;
-                case 3: return R.drawable.fire_3;
-                default: return R.drawable.fire_4;
-            }
+            a.burning(slots(c), p.getLong("endAt", 0) - System.currentTimeMillis(), p.getLong("log", LOG));
+        } else if ("set".equals(p.getString("st", "set"))) {
+            int units = p.getInt("units", 6);
+            a.slots = java.util.Arrays.copyOf(new int[]{0, 1, 2, 3}, units / 3);
+            a.sticks = units % 3;
+        } else {
+            a.mode = "out";
         }
-        return "set".equals(st) ? R.drawable.fire_idle : R.drawable.fire_out;
+        if (p.getBoolean("wxOn", true) && System.currentTimeMillis() - p.getLong("wxAt", 0) < 5400000L) {
+            a.rain = p.getFloat("rain", 0);
+            a.snow = p.getFloat("snow", 0);
+            a.wind = p.getFloat("wind", 0);
+        }
+        return a;
+    }
+
+    /** One still. cell is the size of a dot's square in pixels. */
+    private static Bitmap picture(Context c, FireArt a, int f, int cell) {
+        Bitmap b = Bitmap.createBitmap(FireArt.SIZE * cell, FireArt.SIZE * cell, Bitmap.Config.ARGB_8888);
+        b.eraseColor(Color.BLACK);
+        Canvas k = new Canvas(b);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        boolean dim = prefs(c).getBoolean("nightOn", true) && FireArt.night();
+        paint.setColor(dim ? Color.rgb(102, 101, 97) : Color.rgb(242, 240, 232));
+        a.draw(f, (x, y, fill) -> {
+            float gap = (float) (cell * (1 - fill) / 2);
+            k.drawRect(x * cell + gap, y * cell + gap, (x + 1) * cell - gap, (y + 1) * cell - gap, paint);
+        });
+        return b;
     }
 
     static PendingIntent open(Context c) {
@@ -154,7 +253,7 @@ final class Fire {
     }
 
     /** Bring the alarms, the widget and the lock screen in line with the saved fire. */
-    static void sync(Context c) {
+    static synchronized void sync(Context c) {
         AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
         PendingIntent end = alarm(c, END, 2), tick = alarm(c, TICK, 1);
         am.cancel(end);
@@ -171,22 +270,27 @@ final class Fire {
             else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, endAt, end);
 
             int left = logsLeft(c);
-            if (left > 1) am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, endAt - (left - 1) * log + 500, tick);
-            else if (left == 1 && endAt - System.currentTimeMillis() > log)
-                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, endAt - log + 500, tick);
+            // Redraw each time a stick's worth (five minutes) has burned. This one may wait while the phone
+            // sleeps, so it never uses up the allowance that gets the end alarm through on time.
+            long step = log / 3, next = endAt - (endAt - System.currentTimeMillis() - 1) / step * step + 500;
+            if (next < endAt) {
+                if (exact) am.setExact(AlarmManager.RTC_WAKEUP, next, tick);
+                else am.set(AlarmManager.RTC_WAKEUP, next, tick);
+            }
 
             String text = left == 0 ? "Kindling is catching" : left == 1 ? "One log on the fire" : left + " logs on the fire";
             Notification.Builder nb = new Notification.Builder(c, CH_FIRE);
-            if (p.getInt("logs", 0) < 4)
+            FireArt art = art(c);
+            if (left < 4)
                 nb.addAction(new Notification.Action.Builder(null, "Add a log", alarm(c, ADD, 3)).build());
             nb.addAction(new Notification.Action.Builder(null, "Put out", alarm(c, OUT, 4)).build());
             Notification n = nb
                     .setSmallIcon(R.drawable.ic_flame)
                     .setContentTitle("Burning Time")
                     .setContentText(text)
-                    .setLargeIcon(BitmapFactory.decodeResource(c.getResources(), picture(c)))
+                    .setLargeIcon(picture(c, art, 3, 3))
                     .setStyle(new Notification.BigPictureStyle()
-                            .bigPicture(BitmapFactory.decodeResource(c.getResources(), picture(c))))
+                            .bigPicture(picture(c, art, 3, 8)))
                     .setOngoing(true)
                     .setOnlyAlertOnce(true)
                     .setShowWhen(false)
@@ -205,7 +309,15 @@ final class Fire {
     static void widgets(Context c) {
         AppWidgetManager wm = AppWidgetManager.getInstance(c);
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget);
-        v.setImageViewResource(R.id.img, picture(c));
+        // The home screen flips through these by itself, which is what makes the widget's fire move.
+        FireArt art = art(c);
+        int frames = "lit".equals(art.mode) ? 6 : 1;
+        v.removeAllViews(R.id.flip);
+        for (int i = 0; i < frames; i++) {
+            RemoteViews one = new RemoteViews(c.getPackageName(), R.layout.widget_frame);
+            one.setImageViewBitmap(R.id.img, picture(c, art, i * 3, 4));
+            v.addView(R.id.flip, one);
+        }
         v.setOnClickPendingIntent(R.id.root, "set".equals(prefs(c).getString("st", "set")) || !wasBurning(c) && !burning(c)
                 ? alarm(c, LIGHT, 5) : open(c));
         wm.updateAppWidget(new ComponentName(c, FireWidget.class), v);
@@ -218,7 +330,7 @@ final class Fire {
                 .setSmallIcon(R.drawable.ic_flame)
                 .setContentTitle("The fire is out")
                 .setContentText("Tap to build another.")
-                .setLargeIcon(BitmapFactory.decodeResource(c.getResources(), R.drawable.fire_out))
+                .setLargeIcon(picture(c, art(c), 3, 3))
                 .setCategory(Notification.CATEGORY_ALARM)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setAutoCancel(true)

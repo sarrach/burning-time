@@ -8,5 +8,6 @@ public class FireWidget extends AppWidgetProvider {
     @Override
     public void onUpdate(Context c, AppWidgetManager wm, int[] ids) {
         Fire.widgets(c);
+        FireReceiver.refresh(c, this);
     }
 }

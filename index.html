@@ -18,6 +18,7 @@ body{display:flex;align-items:center;justify-content:center;-webkit-tap-highligh
 svg{height:100vh;height:100dvh;max-width:100vw;display:block}
 text{font:500 14px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.16em;text-anchor:middle;dominant-baseline:central;pointer-events:none}
 text.s{font-size:11px;font-weight:400;letter-spacing:.08em}
+.row text{letter-spacing:.08em}.row .l{text-anchor:start}.row .v{text-anchor:end}
 .ink{fill:#F2F0E8}.bg{fill:#000}
 .b{cursor:pointer;outline:none}
 .b rect{stroke:none;fill:transparent;pointer-events:all}
@@ -33,7 +34,7 @@ svg{transition:opacity 3s}
 </head>
 <body>
 <svg viewBox="0 0 390 844" role="application" aria-label="Burning Time">
-<g transform="translate(20,300)" class="ink"><path id="f1"/><path id="f2"/><path id="f3"/><path id="lg"/></g>
+<g id="scene" transform="translate(20,300)" class="ink"><path id="f1"/><path id="f2"/><path id="f3"/><path id="lg"/></g>
 <path id="ash" class="ink"/>
 <path id="wx" class="ink"/>
 <path id="smoke" class="ink"/>
@@ -44,6 +45,17 @@ svg{transition:opacity 3s}
 <g id="less" class="b" tabindex="0" role="button" aria-label="Remove a log"><rect x="20" y="764" width="56" height="56"/><text class="ink" x="48" y="792" style="font-size:22px;letter-spacing:0">&#8722;</text></g>
 <g id="start" class="b" tabindex="0" role="button"><rect x="86" y="764" width="218" height="56"/><text class="ink" x="195" y="792">START</text></g>
 <g id="more" class="b" tabindex="0" role="button" aria-label="Add a log"><rect x="314" y="764" width="56" height="56"/><text class="ink" x="342" y="792" style="font-size:22px;letter-spacing:0">+</text></g>
+</g>
+<g id="gear" class="b" tabindex="0" role="button" aria-label="Settings"><rect x="314" y="24" width="56" height="56"/><path class="ink" d="M332 50h4v4h-4zM340 50h4v4h-4zM348 50h4v4h-4z"/></g>
+<g id="upd" class="b" tabindex="0" role="button" hidden><rect x="86" y="24" width="218" height="56"/><text class="s ink" x="195" y="52">UPDATE READY</text></g>
+<g id="cfgUi" hidden>
+<g id="cSound" class="b row" tabindex="0" role="button"><rect x="20" y="172" width="350" height="56"/><text class="ink l" x="36" y="200">SOUND</text><text class="ink v" x="354" y="200"></text></g>
+<g id="cWx" class="b row" tabindex="0" role="button"><rect x="20" y="236" width="350" height="56"/><text class="ink l" x="36" y="264">WEATHER</text><text class="ink v" x="354" y="264"></text></g>
+<g id="cNight" class="b row" tabindex="0" role="button"><rect x="20" y="300" width="350" height="56"/><text class="ink l" x="36" y="328">DIM 9PM TO 6AM</text><text class="ink v" x="354" y="328"></text></g>
+<g id="cAsh" class="b row" tabindex="0" role="button"><rect x="20" y="364" width="350" height="56"/><text class="ink l" x="36" y="392">CLEAR ASH</text><text class="ink v" x="354" y="392"></text></g>
+<g id="cQuiet" class="b row" tabindex="0" role="button"><rect x="20" y="428" width="350" height="56"/><text class="ink l" x="36" y="456">QUIET PHONE</text><text class="ink v" x="354" y="456"></text></g>
+<g id="cVer" class="b row" tabindex="0" role="button"><rect x="20" y="492" width="350" height="56"/><text class="ink l" x="36" y="520">VERSION</text><text class="ink v" x="354" y="520"></text></g>
+<g id="cDone" class="b" tabindex="0" role="button"><rect x="86" y="764" width="218" height="56"/><text class="ink" x="195" y="792">DONE</text></g>
 </g>
 <g id="burnUi" hidden>
 <g id="add" class="b" tabindex="0" role="button" aria-label="Add a log"><rect x="20" y="764" width="56" height="56"/><text class="ink" x="48" y="792" style="font-size:22px;letter-spacing:0">+</text></g>
@@ -391,9 +403,10 @@ class Snd {
 const $=(id)=>document.getElementById(id);
 const HASH=location.hash.slice(1), DEMO=HASH==='demo';
 const LOG=DEMO?15000:900000, STICK=LOG/3, KEY='burning-time-v2'+(DEMO?'-demo':'');
-const S={st:'set',units:6,slots:[],startAt:0,endAt:0,sound:false,hinted:false,geo:null,wx:null,fires:0,nrev:0};
+const S={st:'set',units:6,slots:[],startAt:0,endAt:0,sound:false,hinted:false,geo:null,wx:null,fires:0,nrev:0,quiet:true,weather:true,night:true,upd:null};
 try{Object.assign(S,JSON.parse(localStorage.getItem(KEY))||{});}catch(e){}
-const tell=()=>{try{if(window.Android)window.Android.state(JSON.stringify({st:S.st,startAt:S.startAt,endAt:S.endAt,logs:S.slots.length,log:LOG,units:S.units,nrev:S.nrev||0}));}catch(e){}};
+const WX={rain:0,snow:0,wind:0,night:false};
+const tell=()=>{try{if(window.Android)window.Android.state(JSON.stringify({st:S.st,startAt:S.startAt,endAt:S.endAt,slots:S.slots.join(),log:LOG,units:S.units,nrev:S.nrev||0,quiet:S.quiet,weather:S.weather,night:S.night,wxAt:S.wx?S.wx.at:0,rain:WX.rain,snow:WX.snow,wind:WX.wind,...(S.geo?{lat:S.geo[0],lon:S.geo[1]}:{})}));}catch(e){}};
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){}tell();};
 if(S.setLogs&&!S.unitsSet){S.units=S.setLogs*3;}delete S.setLogs;S.unitsSet=true;
 S.units=Math.max(1,Math.min(12,S.units|0||6));
@@ -403,15 +416,15 @@ if(S.st==='burning'&&Date.now()>=S.endAt){S.st='out';S.slots=[];S.fires++;}
 const fire=new Fire(); fire.state={f:0};
 const snd=new Snd();
 let nudgeT=0, nudgeAt=0, nudges=0, endT=0, holdAt=0, prevSticks=0, ashAt=-1;
-const WX={rain:0,snow:0,wind:0,night:false};
 let shownAt=-1, toastT=0, lock=null, needAudio=S.st==='burning', evAt=-1e9, addAt=-1e9, dropSlot=-1, live=false, tapped=false;
 function toast(t){const e=$('toast');e.textContent=t;e.style.opacity=1;clearTimeout(toastT);toastT=setTimeout(()=>{e.style.opacity=0;},1600);}
 async function awake(){try{if(navigator.wakeLock&&(S.st==='burning'||nudgeT))lock=await navigator.wakeLock.request('screen');}catch(e){}}
 function applyWx(c){
+  WX.rain=WX.snow=WX.wind=0;if(!S.weather)c=null;
   if(c){WX.rain=Math.max(0,Math.min(1,((c.rain||0)+(c.showers||0))/2.5));WX.snow=Math.max(0,Math.min(1,(c.snowfall||0)/0.8));WX.wind=Math.max(0,Math.min(1,((c.wind_speed_10m||0)-10)/35));}
   if(HASH==='rain')WX.rain=0.8;if(HASH==='snow')WX.snow=0.8;if(HASH==='wind')WX.wind=0.9;
   const h=new Date().getHours();
-  WX.night=HASH==='night'||h>=21||h<6;
+  WX.night=HASH==='night'||(S.night&&(h>=21||h<6));
   document.querySelector('svg').style.opacity=WX.night?0.42:1;
   snd.setRain(WX.rain);
 }
@@ -419,8 +432,8 @@ function weather(ask){
   try{
     const fresh=S.wx&&Date.now()-S.wx.at<1200000;
     applyWx(fresh?S.wx.c:null);
-    if(fresh)return;
-    const go=(g)=>fetch('https://api.open-meteo.com/v1/forecast?latitude='+g[0]+'&longitude='+g[1]+'&current=rain,showers,snowfall,wind_speed_10m,is_day').then((r)=>r.ok?r.json():Promise.reject()).then((j)=>{if(j&&j.current){S.wx={at:Date.now(),c:j.current};save();applyWx(j.current);}}).catch(()=>{});
+    if(fresh||!S.weather)return;
+    const go=(g)=>fetch('https://api.open-meteo.com/v1/forecast?latitude='+g[0]+'&longitude='+g[1]+'&current=rain,showers,snowfall,wind_speed_10m,is_day').then((r)=>r.ok?r.json():Promise.reject()).then((j)=>{if(j&&j.current){S.wx={at:Date.now(),c:j.current};applyWx(j.current);save();}}).catch(()=>{});
     if(S.geo){go(S.geo);return;}
     if(ask&&navigator.geolocation)navigator.geolocation.getCurrentPosition((p)=>{S.geo=[Math.round(p.coords.latitude*10)/10,Math.round(p.coords.longitude*10)/10];save();go(S.geo);},()=>{},{maximumAge:3600000,timeout:15000});
   }catch(e){}
@@ -466,7 +479,7 @@ function pull(){
     ui();frame();
   }catch(e){}
 }
-window.fromNative=pull;
+window.fromNative=()=>{pull();ui();};
 function buzz(p){try{if(navigator.vibrate)navigator.vibrate(p);}catch(e){}}
 function nudge(){nudges++;nudgeAt=Date.now();buzz([350,180,250,180,150,180,80]);snd.fx('nudge');if(nudges>=45)stopNudge();}
 function startNudge(){stopNudge();nudges=0;nudgeAt=Date.now();nudgeT=setInterval(nudge,20000);awake();}
@@ -474,11 +487,31 @@ function stopNudge(){if(!nudgeT)return;clearInterval(nudgeT);nudgeT=0;buzz(0);tr
 function notify(){try{if(!('Notification' in window)||Notification.permission!=='granted'||!navigator.serviceWorker)return;navigator.serviceWorker.ready.then((r)=>r.showNotification('Burning Time',{body:'Your fire is out.',icon:'icon-192.png',badge:'icon-192.png',vibrate:[350,180,250,180,150],tag:'fire-out',renotify:true})).catch(()=>{});}catch(e){}}
 function askNotify(){try{if('Notification' in window&&navigator.serviceWorker&&Notification.permission==='default')Notification.requestPermission();}catch(e){}}
 function armEnd(){clearTimeout(endT);if(S.st!=='burning')return;endT=setTimeout(()=>{if(S.st==='burning'){if(Date.now()>=S.endAt)finish(true);else armEnd();}},Math.max(0,S.endAt-Date.now())+60);}
+const app=window.Android&&window.Android.version?window.Android:null;
+const RELEASES='https://api.github.com/repos/sarrach/burning-time/releases/latest';
+let cfg=false, ashSure=0;
+const newer=()=>!!(app&&S.upd&&S.upd.n>app.version());
+function checkUpdate(){
+  if(!app||(S.upd&&Date.now()-S.upd.at<21600000))return;
+  fetch(RELEASES).then((r)=>r.ok?r.json():Promise.reject()).then((j)=>{const n=Number(String(j.tag_name).split('.').pop());if(n>0){S.upd={at:Date.now(),n:n};save();ui();}}).catch(()=>{});
+}
+function openCfg(on){cfg=on;ashSure=0;holdAt=0;ashAt=-1;ui();frame();}
+window.onBack=()=>{if(!cfg)return false;openCfg(false);return true;};
+function cfgText(){
+  const put=(id,v)=>{const e=$(id);e.querySelector('.v').textContent=v;e.setAttribute('aria-label',e.querySelector('.l').textContent+', '+v);};
+  const on=(b)=>b?'ON':'OFF';
+  put('cSound',on(S.sound));put('cWx',on(S.weather));put('cNight',on(S.night));
+  put('cAsh',ashSure?'TAP AGAIN':S.fires===1?'1 FIRE':S.fires+' FIRES');
+  if(app){put('cQuiet',on(S.quiet&&app.quietAllowed()));put('cVer',newer()?'GET THE UPDATE':'1.0.'+app.version());}
+}
 function ui(){
+  if(S.st!=='set')cfg=false;
   const set=S.st==='set', burning=S.st==='burning', up=burning&&shownAt>=0;
   const hide=(id,h)=>$(id).toggleAttribute('hidden',h);
-  hide('setUi',!set); hide('outUi',S.st!=='out'); hide('burnUi',!up);
-  hide('logs',!burning); hide('flame',!burning); hide('pile',!set);
+  hide('setUi',!set||cfg); hide('gear',!set||cfg); hide('upd',!set||cfg||!newer()); hide('cfgUi',!cfg); hide('cQuiet',!app); hide('cVer',!app);
+  ['scene','ash','wx','smoke'].forEach((id)=>hide(id,cfg)); if(cfg)cfgText();
+  hide('outUi',S.st!=='out'); hide('burnUi',!up);
+  hide('logs',!burning); hide('flame',!burning); hide('pile',!set||cfg);
   if(!up){$('smoke').setAttribute('d','M0 0');}
 }
 function state(){
@@ -568,14 +601,24 @@ bind('logs',showTime);
 bind('flame',()=>setSound(!S.sound));
 bind('add',addLog);
 bind('out',()=>finish(false));
+bind('gear',()=>openCfg(true));
+bind('cDone',()=>openCfg(false));
+bind('cSound',()=>{S.sound=!S.sound;save();ui();});
+bind('cWx',()=>{S.weather=!S.weather;weather(S.weather);save();ui();});
+bind('cNight',()=>{S.night=!S.night;weather(false);save();ui();});
+bind('cAsh',()=>{if(!S.fires)return;if(ashSure){clearTimeout(ashSure);ashSure=0;S.fires=0;save();}else ashSure=setTimeout(()=>{ashSure=0;ui();},3000);ui();});
+bind('cQuiet',()=>{if(S.quiet&&app.quietAllowed())S.quiet=false;else{S.quiet=true;if(!app.quietAllowed())app.allowQuiet();}save();ui();});
+bind('cVer',()=>{if(newer())app.update();});
+bind('upd',()=>app.update());
+addEventListener('keydown',(k)=>{if(k.key==='Escape')window.onBack();});
 bind('again',()=>{stopNudge();ashAt=-1;S.st='set';save();ui();frame();});
 addEventListener('pointerdown',()=>{stopNudge();if(needAudio&&S.st==='burning'){needAudio=false;snd.init();snd.setOn(S.sound);}},true);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){pull();awake();frame();}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){weather(false);pull();checkUpdate();awake();ui();frame();}});
 const still=window.matchMedia('(prefers-reduced-motion: reduce)');
 setInterval(()=>{if(document.hidden)return;if(!still.matches)fire.state.f++;frame();},120);
 if(S.st==='burning'){awake();armEnd();prevSticks=state().sticks;}
-pull();tell();
-weather(false);setInterval(()=>{if(!document.hidden)weather(false);},600000);
+weather(false);pull();tell();checkUpdate();
+setInterval(()=>{if(!document.hidden)weather(false);},600000);
 ui();frame();
 if('serviceWorker' in navigator&&!window.Android){navigator.serviceWorker.register('sw.js').catch(()=>{});}
 </script>

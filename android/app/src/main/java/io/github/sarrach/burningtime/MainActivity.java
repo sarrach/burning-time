@@ -3,6 +3,7 @@ package io.github.sarrach.burningtime;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.provider.Settings;
@@ -26,11 +27,17 @@ import org.json.JSONObject;
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.util.HashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
     static final String HOST = "appassets.androidplatform.net";
     static volatile boolean visible = false;
     static volatile MainActivity current;
+
+    static final String DOWNLOAD = "https://github.com/sarrach/burning-time/releases/latest/download/burning-time.apk";
+    /** Drawing the pictures takes a moment, so it stays off the thread the page runs on. */
+    private static final ExecutorService draw = Executors.newSingleThreadExecutor();
 
     private WebView web;
     private String geoOrigin;
@@ -114,7 +121,7 @@ public class MainActivity extends Activity {
 
     private void askQuiet() {
         final android.content.SharedPreferences p = getSharedPreferences("fire", MODE_PRIVATE);
-        if (p.getBoolean("askedQuiet", false) || Fire.quietAllowed(this)) return;
+        if (p.getBoolean("askedQuiet", false) || !p.getBoolean("quietOn", true) || Fire.quietAllowed(this)) return;
         p.edit().putBoolean("askedQuiet", true).apply();
         new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
                 .setTitle("Quiet while burning?")
@@ -123,10 +130,22 @@ public class MainActivity extends Activity {
                 .setPositiveButton("Open settings", new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface d, int w) {
-                        try { startActivity(new Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)); } catch (Exception e) { /* no such screen */ }
+                        openQuietAccess();
                     }
                 })
                 .show();
+    }
+
+    private void openQuietAccess() {
+        try { startActivity(new Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)); } catch (Exception e) { /* no such screen */ }
+    }
+
+    /** Back closes the settings screen first, then the app. */
+    @Override
+    public void onBackPressed() {
+        web.evaluateJavascript("!!(window.onBack&&window.onBack())", handled -> {
+            if (!"true".equals(handled)) super.onBackPressed();
+        });
     }
 
     private static String mime(String p) {
@@ -180,13 +199,38 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public int version() {
+            try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionCode; } catch (Exception e) { return 0; }
+        }
+
+        /** Hands the newest build to the browser, which downloads it. */
+        @JavascriptInterface
+        public void update() {
+            runOnUiThread(() -> {
+                try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(DOWNLOAD))); } catch (Exception e) { /* no browser */ }
+            });
+        }
+
+        @JavascriptInterface
+        public boolean quietAllowed() {
+            return Fire.quietAllowed(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public void allowQuiet() {
+            runOnUiThread(() -> openQuietAccess());
+        }
+
+        @JavascriptInterface
         public void state(String json) {
             try {
                 JSONObject o = new JSONObject(json);
+                Fire.saveSettings(MainActivity.this, o);
                 final String st = o.optString("st", "set");
-                if (!Fire.save(MainActivity.this, st, o.optLong("startAt", 0), o.optLong("endAt", 0), o.optInt("logs", 0),
+                if (!Fire.save(MainActivity.this, st, o.optLong("startAt", 0), o.optLong("endAt", 0), o.optString("slots", ""),
                         o.optLong("log", Fire.LOG), o.optInt("units", 0), o.optInt("nrev", 0))) return;
-                Fire.sync(MainActivity.this);
+                final Context app = getApplicationContext();
+                draw.execute(() -> Fire.sync(app));
                 runOnUiThread(new Runnable() {
                     @Override
                     public void run() {

@@ -21,5 +21,15 @@ public class FireReceiver extends BroadcastReceiver {
         if (Fire.OUT.equals(a)) { Fire.putOut(c); return; }
         if (Fire.LIGHT.equals(a)) { Fire.light(c, 0); return; }
         Fire.sync(c);
+        refresh(c, this);
+    }
+
+    /** If the weather is old, get it and draw the pictures again. */
+    static void refresh(Context c, BroadcastReceiver r) {
+        if (!Fire.weatherIsOld(c)) return;
+        PendingResult done = r.goAsync();
+        new Thread(() -> {
+            try { Fire.fetchWeather(c); Fire.sync(c); } finally { if (done != null) done.finish(); }
+        }).start();
     }
 }
