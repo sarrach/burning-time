@@ -11,9 +11,15 @@ public class FireReceiver extends BroadcastReceiver {
         if (Fire.END.equals(a)) {
             if (Fire.wasBurning(c)) {
                 Fire.markOut(c);
-                if (!MainActivity.visible) Fire.ended(c);
+                Fire.sync(c);
+                if (MainActivity.visible && MainActivity.current != null) MainActivity.current.pull();
+                else Fire.ended(c);
             }
+            return;
         }
+        if (Fire.ADD.equals(a)) { Fire.addLog(c); return; }
+        if (Fire.OUT.equals(a)) { Fire.putOut(c); return; }
+        if (Fire.LIGHT.equals(a)) { Fire.light(c, 0); return; }
         Fire.sync(c);
     }
 }

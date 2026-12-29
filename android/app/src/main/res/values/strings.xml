@@ -1,4 +1,8 @@
 <resources>
     <string name="app_name">Burning Time</string>
     <string name="widget_name">Burning Time fire</string>
+    <string name="m60">60 minutes</string>
+    <string name="m45">45 minutes</string>
+    <string name="m30">30 minutes</string>
+    <string name="m15">15 minutes</string>
 </resources>

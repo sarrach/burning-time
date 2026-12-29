@@ -2,6 +2,10 @@ package io.github.sarrach.burningtime;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.DialogInterface;
+import android.content.Intent;
+import android.provider.Settings;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
@@ -26,6 +30,7 @@ import java.util.HashMap;
 public class MainActivity extends Activity {
     static final String HOST = "appassets.androidplatform.net";
     static volatile boolean visible = false;
+    static volatile MainActivity current;
 
     private WebView web;
     private String geoOrigin;
@@ -35,6 +40,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        current = this;
+        shortcut(getIntent());
         web = new WebView(this);
         web.setBackgroundColor(Color.BLACK);
         setContentView(web);
@@ -80,6 +87,48 @@ public class MainActivity extends Activity {
         web.loadUrl("https://" + HOST + "/index.html");
     }
 
+    /** Long-press shortcuts arrive as burningtime://light/<units>. */
+    private void shortcut(Intent i) {
+        Uri u = i == null ? null : i.getData();
+        if (u == null || !"burningtime".equals(u.getScheme())) return;
+        try { Fire.light(this, Integer.parseInt(u.getLastPathSegment())); } catch (Exception e) { /* ignore a bad link */ }
+        i.setData(null);
+    }
+
+    @Override
+    protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        shortcut(i);
+        pull();
+    }
+
+    /** Ask the page to pick up a change made outside it. */
+    void pull() {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (web != null) web.evaluateJavascript("window.fromNative&&window.fromNative()", null);
+            }
+        });
+    }
+
+    private void askQuiet() {
+        final android.content.SharedPreferences p = getSharedPreferences("fire", MODE_PRIVATE);
+        if (p.getBoolean("askedQuiet", false) || Fire.quietAllowed(this)) return;
+        p.edit().putBoolean("askedQuiet", true).apply();
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle("Quiet while burning?")
+                .setMessage("Burning Time can turn on Do Not Disturb while a fire burns and put it back when the fire is out. Android needs you to allow this once.")
+                .setNegativeButton("Not now", null)
+                .setPositiveButton("Open settings", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int w) {
+                        try { startActivity(new Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)); } catch (Exception e) { /* no such screen */ }
+                    }
+                })
+                .show();
+    }
+
     private static String mime(String p) {
         if (p.endsWith(".html")) return "text/html";
         if (p.endsWith(".js")) return "application/javascript";
@@ -98,7 +147,7 @@ public class MainActivity extends Activity {
             geoCallback.invoke(geoOrigin, ok, false);
             geoCallback = null;
         }
-        if (code == 2) Fire.sync(this);
+        if (code == 2) { Fire.sync(this); askQuiet(); }
     }
 
     @Override
@@ -107,6 +156,14 @@ public class MainActivity extends Activity {
         visible = true;
         web.onResume();
         Fire.clearEnd(this);
+        Fire.sync(this);
+        pull();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (current == this) current = null;
+        super.onDestroy();
     }
 
     @Override
@@ -118,11 +175,17 @@ public class MainActivity extends Activity {
 
     private class Bridge {
         @JavascriptInterface
+        public String get() {
+            return Fire.json(MainActivity.this);
+        }
+
+        @JavascriptInterface
         public void state(String json) {
             try {
                 JSONObject o = new JSONObject(json);
                 final String st = o.optString("st", "set");
-                Fire.save(MainActivity.this, st, o.optLong("endAt", 0), o.optInt("logs", 0), o.optLong("log", Fire.LOG));
+                if (!Fire.save(MainActivity.this, st, o.optLong("startAt", 0), o.optLong("endAt", 0), o.optInt("logs", 0),
+                        o.optLong("log", Fire.LOG), o.optInt("units", 0), o.optInt("nrev", 0))) return;
                 Fire.sync(MainActivity.this);
                 runOnUiThread(new Runnable() {
                     @Override
@@ -133,6 +196,8 @@ public class MainActivity extends Activity {
                                     && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                                 askedNotify = true;
                                 requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 2);
+                            } else {
+                                askQuiet();
                             }
                         } else {
                             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);

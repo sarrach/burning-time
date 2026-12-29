@@ -2,7 +2,7 @@ name: Android app
 on:
   push:
     branches: [main]
-    paths: ['android/**', 'index.html', '.github/workflows/android.yml']
+    paths: ['android/**', 'index.html', 'fire.mp3', '.github/workflows/android.yml']
   workflow_dispatch:
 permissions:
   contents: write
@@ -22,6 +22,7 @@ jobs:
         run: |
           mkdir -p android/app/src/main/assets
           cp index.html icon.svg icon-192.png android/app/src/main/assets/
+          if [ -f fire.mp3 ]; then cp fire.mp3 android/app/src/main/assets/; fi
       - name: Get the signing key
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}

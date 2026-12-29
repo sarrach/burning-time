@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="m60" android:enabled="true" android:icon="@drawable/ic_flame_shortcut" android:shortcutShortLabel="@string/m60">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="io.github.sarrach.burningtime"
+            android:targetClass="io.github.sarrach.burningtime.MainActivity" android:data="burningtime://light/12" />
+    </shortcut>
+    <shortcut android:shortcutId="m45" android:enabled="true" android:icon="@drawable/ic_flame_shortcut" android:shortcutShortLabel="@string/m45">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="io.github.sarrach.burningtime"
+            android:targetClass="io.github.sarrach.burningtime.MainActivity" android:data="burningtime://light/9" />
+    </shortcut>
+    <shortcut android:shortcutId="m30" android:enabled="true" android:icon="@drawable/ic_flame_shortcut" android:shortcutShortLabel="@string/m30">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="io.github.sarrach.burningtime"
+            android:targetClass="io.github.sarrach.burningtime.MainActivity" android:data="burningtime://light/6" />
+    </shortcut>
+    <shortcut android:shortcutId="m15" android:enabled="true" android:icon="@drawable/ic_flame_shortcut" android:shortcutShortLabel="@string/m15">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="io.github.sarrach.burningtime"
+            android:targetClass="io.github.sarrach.burningtime.MainActivity" android:data="burningtime://light/3" />
+    </shortcut>
+</shortcuts>

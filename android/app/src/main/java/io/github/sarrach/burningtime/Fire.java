@@ -19,6 +19,9 @@ final class Fire {
     static final long LOG = 900000L;
     static final String TICK = "io.github.sarrach.burningtime.TICK";
     static final String END = "io.github.sarrach.burningtime.END";
+    static final String ADD = "io.github.sarrach.burningtime.ADD";
+    static final String OUT = "io.github.sarrach.burningtime.OUT";
+    static final String LIGHT = "io.github.sarrach.burningtime.LIGHT";
     private static final String CH_FIRE = "fire";
     private static final String CH_END = "end";
     private static final int N_FIRE = 1, N_END = 2;
@@ -29,9 +32,59 @@ final class Fire {
         return c.getSharedPreferences("fire", Context.MODE_PRIVATE);
     }
 
-    static void save(Context c, String st, long endAt, int logs, long log) {
-        prefs(c).edit().putString("st", st).putLong("endAt", endAt).putInt("logs", logs)
-                .putLong("log", log > 0 ? log : LOG).apply();
+    /** State coming from the page. Ignored when the page has not yet seen a change made outside it. */
+    static boolean save(Context c, String st, long startAt, long endAt, int logs, long log, int units, int seenRev) {
+        SharedPreferences p = prefs(c);
+        if (seenRev != p.getInt("rev", 0)) return false;
+        SharedPreferences.Editor e = p.edit().putString("st", st).putLong("startAt", startAt).putLong("endAt", endAt)
+                .putInt("logs", logs).putLong("log", log > 0 ? log : LOG).putBoolean("natural", false);
+        if (units > 0) e.putInt("units", units);
+        e.apply();
+        return true;
+    }
+
+    static String json(Context c) {
+        SharedPreferences p = prefs(c);
+        return "{\"st\":\"" + p.getString("st", "set") + "\",\"startAt\":" + p.getLong("startAt", 0)
+                + ",\"endAt\":" + p.getLong("endAt", 0) + ",\"logs\":" + p.getInt("logs", 0)
+                + ",\"natural\":" + p.getBoolean("natural", false) + ",\"rev\":" + p.getInt("rev", 0) + "}";
+    }
+
+    private static SharedPreferences.Editor bump(Context c) {
+        SharedPreferences p = prefs(c);
+        return p.edit().putInt("rev", p.getInt("rev", 0) + 1);
+    }
+
+    private static void changed(Context c) {
+        sync(c);
+        MainActivity a = MainActivity.current;
+        if (a != null) a.pull();
+    }
+
+    /** Light a fire from outside the app. A unit is five minutes; three units make a log. */
+    static void light(Context c, int units) {
+        if (burning(c)) return;
+        if (units <= 0) units = prefs(c).getInt("units", 6);
+        units = Math.max(1, Math.min(12, units));
+        long now = System.currentTimeMillis();
+        bump(c).putString("st", "burning").putLong("startAt", now).putLong("endAt", now + units * (LOG / 3))
+                .putInt("logs", units / 3).putLong("log", LOG).putBoolean("natural", false).apply();
+        changed(c);
+    }
+
+    static void addLog(Context c) {
+        if (!burning(c)) return;
+        SharedPreferences p = prefs(c);
+        int logs = p.getInt("logs", 0);
+        if (logs >= 4) return;
+        bump(c).putInt("logs", logs + 1).putLong("endAt", p.getLong("endAt", 0) + p.getLong("log", LOG)).apply();
+        changed(c);
+    }
+
+    static void putOut(Context c) {
+        if (!wasBurning(c)) return;
+        bump(c).putString("st", "out").putBoolean("natural", false).apply();
+        changed(c);
     }
 
     static boolean burning(Context c) {
@@ -44,7 +97,27 @@ final class Fire {
     }
 
     static void markOut(Context c) {
-        prefs(c).edit().putString("st", "out").apply();
+        bump(c).putString("st", "out").putBoolean("natural", true).apply();
+    }
+
+    static boolean quietAllowed(Context c) {
+        return ((NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE)).isNotificationPolicyAccessGranted();
+    }
+
+    /** Do Not Disturb follows the fire, and goes back to how it was afterwards. */
+    private static void quiet(Context c, NotificationManager nm, boolean on) {
+        SharedPreferences p = prefs(c);
+        try {
+            if (!nm.isNotificationPolicyAccessGranted()) return;
+            boolean ours = p.getBoolean("quiet", false);
+            if (on && !ours) {
+                p.edit().putBoolean("quiet", true).putInt("quietBefore", nm.getCurrentInterruptionFilter()).apply();
+                nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALARMS);
+            } else if (!on && ours) {
+                p.edit().putBoolean("quiet", false).apply();
+                nm.setInterruptionFilter(p.getInt("quietBefore", NotificationManager.INTERRUPTION_FILTER_ALL));
+            }
+        } catch (Exception e) { /* never let this stop the timer */ }
     }
 
     /** Logs still on the fire right now. Kindling burns before the first log. */
@@ -88,6 +161,7 @@ final class Fire {
         am.cancel(tick);
         NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
         channels(nm);
+        quiet(c, nm, burning(c));
 
         if (burning(c)) {
             SharedPreferences p = prefs(c);
@@ -102,7 +176,11 @@ final class Fire {
                 am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, endAt - log + 500, tick);
 
             String text = left == 0 ? "Kindling is catching" : left == 1 ? "One log on the fire" : left + " logs on the fire";
-            Notification n = new Notification.Builder(c, CH_FIRE)
+            Notification.Builder nb = new Notification.Builder(c, CH_FIRE);
+            if (p.getInt("logs", 0) < 4)
+                nb.addAction(new Notification.Action.Builder(null, "Add a log", alarm(c, ADD, 3)).build());
+            nb.addAction(new Notification.Action.Builder(null, "Put out", alarm(c, OUT, 4)).build());
+            Notification n = nb
                     .setSmallIcon(R.drawable.ic_flame)
                     .setContentTitle("Burning Time")
                     .setContentText(text)
@@ -120,13 +198,16 @@ final class Fire {
             nm.cancel(N_FIRE);
         }
         widgets(c);
+        try { android.service.quicksettings.TileService.requestListeningState(c, new ComponentName(c, FireTile.class)); }
+        catch (Exception e) { /* tile not added */ }
     }
 
     static void widgets(Context c) {
         AppWidgetManager wm = AppWidgetManager.getInstance(c);
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget);
         v.setImageViewResource(R.id.img, picture(c));
-        v.setOnClickPendingIntent(R.id.root, open(c));
+        v.setOnClickPendingIntent(R.id.root, "set".equals(prefs(c).getString("st", "set")) || !wasBurning(c) && !burning(c)
+                ? alarm(c, LIGHT, 5) : open(c));
         wm.updateAppWidget(new ComponentName(c, FireWidget.class), v);
     }
 
